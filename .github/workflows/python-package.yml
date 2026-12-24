@@ -104,8 +104,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Build sdist
-        run: pipx run build --sdist
+      - name: Drop +dev version suffix for release
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: sed -i "/^# if we're not building in a v-tag/,/^$/d" setup.py
+
+      - name: Build sdist, and a wheel from it like a user would (without VERSION)
+        run: env -u VERSION pipx run build
+
+      - name: Verify release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: test -f dist/py_radix-"${GITHUB_REF_NAME#v}"-*.whl
 
       - uses: actions/upload-artifact@v4
         with:
