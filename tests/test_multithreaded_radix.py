@@ -83,3 +83,49 @@ def test_multithreaded_radix():
         written_id = node.data.get('id', None)
         if written_id:
             assert node.network in reader_chunks[node.data['id']]
+
+
+def test_multithreaded_iter_add_delete():
+    prefixes = [f"10.0.{i}.0/24" for i in range(128)]
+    valid = set(prefixes)
+    r = radix.Radix()
+    for p in prefixes:
+        r.add(p)
+
+    n_mutators = 2
+    b = threading.Barrier(n_mutators + 1)
+    mutators_done = threading.Event()
+
+    def iterator():
+        b.wait()
+        iters = 0
+        while iters < 250 or not mutators_done.is_set():
+            iters += 1
+            try:
+                for node in r:
+                    assert node.prefix in valid
+                    assert node.prefixlen == 24
+            except RuntimeWarning:
+                pass
+
+    def mutator(slice_prefixes):
+        b.wait()
+        for _ in range(150):
+            for p in slice_prefixes:
+                try:
+                    r.delete(p)
+                except KeyError:
+                    pass
+                r.add(p)
+
+    with ThreadPoolExecutor(max_workers=1) as iter_pool:
+        iter_future = iter_pool.submit(iterator)
+        with ThreadPoolExecutor(max_workers=n_mutators) as mut_pool:
+            mut_futures = [
+                mut_pool.submit(mutator, prefixes[0::2]),
+                mut_pool.submit(mutator, prefixes[1::2]),
+            ]
+            for fut in mut_futures:
+                fut.result()
+        mutators_done.set()
+        iter_future.result()
