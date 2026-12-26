@@ -40,6 +40,8 @@
 #if PY_VERSION_HEX < 0x030D0000
   #  define Py_BEGIN_CRITICAL_SECTION(op) {
   #  define Py_END_CRITICAL_SECTION() }
+  #  define Py_BEGIN_CRITICAL_SECTION2(a, b) {
+  #  define Py_END_CRITICAL_SECTION2() }
 #endif
 
 /* Prototypes */
@@ -371,8 +373,8 @@ Radix_add(RadixObject *self, PyObject *args, PyObject *kw_args)
 
         Py_BEGIN_CRITICAL_SECTION((PyObject *)self);
         node_obj = create_add_node(self, prefix);
-        Py_END_CRITICAL_SECTION();
         Deref_Prefix(prefix);
+        Py_END_CRITICAL_SECTION();
 
         return node_obj;
 }
@@ -781,8 +783,10 @@ newRadixIterObject(RadixObject *parent)
         Py_XINCREF(self->parent);
 
         self->sp = self->iterstack;
+        Py_BEGIN_CRITICAL_SECTION(self->parent);
         self->rn = self->parent->rt->head_ipv4;
         self->gen_id = self->parent->gen_id;
+        Py_END_CRITICAL_SECTION();
         self->af = AF_INET;
         return self;
 }
@@ -802,12 +806,13 @@ RadixIter_iternext(RadixIterObject *self)
         radix_node_t *node;
         PyObject *ret = Py_None;
 
+        Py_BEGIN_CRITICAL_SECTION2(self, self->parent);
         if (self->gen_id != self->parent->gen_id) {
                 PyErr_SetString(PyExc_RuntimeWarning,
                     "Radix tree modified during iteration");
-                return (NULL);
+                ret = NULL;
+                goto done;
         }
-        Py_BEGIN_CRITICAL_SECTION(self);
  again:
         if ((node = self->rn) == NULL) {
                 /* We have walked both trees */
@@ -841,7 +846,7 @@ RadixIter_iternext(RadixIterObject *self)
                 ret = node->data;
         }
         Py_XINCREF(ret);
-        Py_END_CRITICAL_SECTION();
+        Py_END_CRITICAL_SECTION2();
 
         return (ret);
 }
